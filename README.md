@@ -51,19 +51,32 @@ in the sidebar (`type="password"`, never persisted to disk).
 
 ## Design notes
 
-- **Pandas 3.0 compliance**: every transformation uses explicit reassignment
-  (`df = df.dropna()`, `.copy()` before mutation) — `inplace=True` is never
-  used, since it's unreliable under Pandas 3.0's Copy-on-Write default.
+- **Fragment execution for performance**: in standard Streamlit, interacting
+  with *any* widget triggers a full-script rerun, top to bottom — including
+  the yfinance pull and, worse, a fresh (billable) Claude API call. The
+  approval buttons live inside a function decorated with `@st.fragment`,
+  which gives the app finer-grained control over its execution flow: an
+  Approve/Reject click reruns *only* that fragment's block. The staging area
+  updates instantly while the data pipeline and the rest of the page are left
+  completely untouched.
+- **Plotly gap removal**: financial markets are closed Saturday and Sunday,
+  which leaves ugly blank gaps stretched across every weekend in a naive
+  candlestick plot. `fig.update_xaxes(rangebreaks=[dict(bounds=["sat",
+  "mon"])])` tells the x-axis to skip those non-trading days entirely, so the
+  candlesticks sit flush against each other with no dead space.
+- **Strict data mutations (Pandas 3.0)**: the entire pipeline — the 20-day
+  SMA, the 20-day rolling standard deviation, the Bollinger Band columns, and
+  every `dropna`/`sort_index` call — is written with explicit reassignment
+  (`df["col"] = ...`, `df = df.dropna()`). `inplace=True` is never used
+  anywhere in the codebase, since inplace mutation is unreliable under
+  Pandas 3.0's Copy-on-Write default; explicit reassignment is the only
+  pattern guaranteed to behave correctly.
 - **Backtest**: vectorized entry/exit state machine (oversold entry, SMA
   crossover exit) built with `.ffill()` over boolean series, then shifted one
   bar to avoid lookahead bias. No Python `for` loops.
 - **Caching**: `@st.cache_data(ttl="1h")` keeps yfinance calls off the hot
   path so UI interactions (including Approve/Reject) don't re-trigger network
   I/O.
-- **HITL fragment**: `@st.fragment` scopes reruns to the staging area only,
-  so a human can freely click Approve/Reject without re-firing the data
-  pipeline or the LLM call — this is what makes the approval gate cheap
-  enough to actually use.
 
 ## Disclaimer
 
